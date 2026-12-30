@@ -5,6 +5,8 @@ from fastapi import FastAPI, HTTPException
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
+from app.guardrails import run_input_guardrails
+
 
 from app.graph_rag import (
     build_knowledge_graph,
@@ -169,7 +171,22 @@ def chat(request: ChatRequest) -> ChatResponse:
             feedback="No retrieval source selected.",
             retried=False,
         )
+   # <--- ADD THE GUARDRAILS BLOCK RIGHT HERE --->
+    allowed, clean_question, block_reason, pii_redacted = run_input_guardrails(request.question)
+    if not allowed:
+        return ChatResponse(
+            answer=f"🛡️ {block_reason}",
+            sources=[],
+            graph_triplets=[],
+            score=0,
+            feedback="Blocked by input guardrail before retrieval.",
+            retried=False,
+        )
 
+    # Use clean_question (PII-redacted) for retrieval and LLM generation below
+    request.question = clean_question
+    # <--- END OF GUARDRAILS BLOCK --->
+    
     vector_docs = retrieve_similar(request.question, k=request.top_k) if request.use_vector else []
     graph_triplets: List[str] = []
 
